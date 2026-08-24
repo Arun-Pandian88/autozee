@@ -1302,6 +1302,7 @@ function StepEditor({
           onChange={(payload) =>
             onChange({ ...step, step_config: toStepConfig(payload) })
           }
+          direction="col"
         />
       )
     case "send_template":

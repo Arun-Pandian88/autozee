@@ -22,6 +22,7 @@ import {
   Plus,
   MessageSquareDashed,
   Zap,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GatedButton } from "@/components/ui/gated-button";
@@ -547,19 +548,26 @@ export function MessageComposer({
         </div>
       )}
       {sessionExpired && (
-        <div className="mb-2 flex items-center justify-between rounded-lg bg-amber-500/10 px-3 py-2">
-          <p className="text-xs text-amber-400">
-            {t("sessionExpiredHint")}
-          </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs text-amber-400 hover:text-amber-300"
-            onClick={onOpenTemplates}
-          >
-            <LayoutTemplate className="mr-1 h-3 w-3" />
-            {t("templates")}
-          </Button>
+        <div className="mb-3 relative overflow-hidden rounded-xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent px-4 py-3 backdrop-blur-md shadow-sm transition-all hover:border-amber-500/40 group">
+          <div className="absolute inset-0 bg-[linear-gradient(45deg,transparent_25%,rgba(245,158,11,0.04)_50%,transparent_75%,transparent_100%)] bg-[length:250%_250%] animate-shimmer" />
+          <div className="relative flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-500/20 shadow-inner">
+                <Clock className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
+              </div>
+              <p className="text-[13px] font-medium text-amber-500/90 tracking-wide">
+                {t("sessionExpiredHint")}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              className="h-8 rounded-lg bg-amber-500/10 px-3.5 text-xs font-semibold text-amber-500 border border-amber-500/20 hover:bg-amber-500/20 hover:text-amber-400 hover:border-amber-500/40 transition-all shadow-sm group-hover:shadow-md"
+              onClick={onOpenTemplates}
+            >
+              <LayoutTemplate className="mr-1.5 h-3.5 w-3.5" />
+              {t("templates")}
+            </Button>
+          </div>
         </div>
       )}
 

@@ -1,7 +1,5 @@
 import { getCurrentAccount, ForbiddenError } from "./account";
 import { getSubscriptionTier, SubscriptionTier } from "./features";
-import { createClient } from "@/lib/supabase/server";
-
 // ---------------------------------------------------------------------------
 // Plan limits per spec (migration 040 plan names: basic / pro / premium)
 // ---------------------------------------------------------------------------
@@ -135,46 +133,18 @@ export async function requireLimit(limitKey: LimitKey): Promise<void> {
 
   if (limit === UNLIMITED) return;
 
-  const supabase = await createClient();
   let currentUsage = 0;
 
   if (limitKey === "users") {
-    const { count, error } = await supabase
-      .from("profiles")
-      .select("*", { count: "exact", head: true })
-      .eq("account_id", ctx.accountId);
-    if (!error) currentUsage = count ?? 0;
+    currentUsage = ctx.usage.users;
   } else if (limitKey === "whatsappNumbers") {
-    const { count, error } = await supabase
-      .from("whatsapp_config")
-      .select("*", { count: "exact", head: true })
-      .eq("account_id", ctx.accountId);
-    if (!error) currentUsage = count ?? 0;
+    currentUsage = ctx.usage.whatsappNumbers;
   } else if (limitKey === "contacts") {
-    const { count, error } = await supabase
-      .from("contacts")
-      .select("*", { count: "exact", head: true })
-      .eq("account_id", ctx.accountId);
-    if (!error) currentUsage = count ?? 0;
+    currentUsage = ctx.usage.contacts;
   } else if (limitKey === "chatbot_flows") {
-    const { count, error } = await supabase
-      .from("flows")
-      .select("*", { count: "exact", head: true })
-      .eq("account_id", ctx.accountId);
-    if (!error) currentUsage = count ?? 0;
+    currentUsage = ctx.usage.chatbot_flows;
   } else if (limitKey === "broadcast_messages_per_month") {
-    // Count broadcast_recipients sent in the current calendar month
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-
-    const { count, error } = await supabase
-      .from("broadcast_recipients")
-      .select("broadcasts!inner(account_id)", { count: "exact", head: true })
-      .eq("broadcasts.account_id", ctx.accountId)
-      .in("status", ["sent", "delivered", "read", "replied"])
-      .gte("sent_at", startOfMonth.toISOString());
-    if (!error) currentUsage = count ?? 0;
+    currentUsage = ctx.usage.broadcast_messages_month;
   } else if (limitKey === "storageGb") {
     // Placeholder — requires storage bucket size API
     currentUsage = 0;
@@ -205,23 +175,18 @@ export async function getRemainingQuota(
     const limit = PLAN_LIMITS[tier][limitKey];
     if (limit === UNLIMITED) return null;
 
-    // Run requireLimit just to reuse the counting logic — catch PlanLimitError
-    // but we actually need the count, so we duplicate the counting here.
-    const supabase = await createClient();
     let used = 0;
 
     if (limitKey === "chatbot_flows") {
-      const { count } = await supabase
-        .from("flows")
-        .select("*", { count: "exact", head: true })
-        .eq("account_id", ctx.accountId);
-      used = count ?? 0;
+      used = ctx.usage.chatbot_flows;
     } else if (limitKey === "users") {
-      const { count } = await supabase
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("account_id", ctx.accountId);
-      used = count ?? 0;
+      used = ctx.usage.users;
+    } else if (limitKey === "contacts") {
+      used = ctx.usage.contacts;
+    } else if (limitKey === "whatsappNumbers") {
+      used = ctx.usage.whatsappNumbers;
+    } else if (limitKey === "broadcast_messages_per_month") {
+      used = ctx.usage.broadcast_messages_month;
     }
 
     return { limit, used, remaining: Math.max(0, limit - used) };

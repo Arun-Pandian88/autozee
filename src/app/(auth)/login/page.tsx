@@ -56,7 +56,7 @@ function LoginPageInner() {
     });
 
     if (error || !authData.user) {
-      setError(error?.message ?? "Sign in failed.");
+      setError(error?.message || "Sign in failed.");
       setLoading(false);
       return;
     }

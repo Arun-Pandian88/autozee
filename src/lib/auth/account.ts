@@ -25,6 +25,7 @@
 //   }
 // ============================================================
 
+import { cache } from "react";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -121,6 +122,14 @@ export interface AccountContext {
    * Use to render the trial countdown banner.
    */
   trialEndsAt: string | null;
+  /** Current resource usage counts (for fast limits checking without COUNT queries) */
+  usage: {
+    users: number;
+    whatsappNumbers: number;
+    contacts: number;
+    chatbot_flows: number;
+    broadcast_messages_month: number;
+  };
 }
 
 /**
@@ -135,7 +144,7 @@ export interface AccountContext {
  * Use `requireRole(min)` instead when the route also needs a
  * minimum-role check — it's a thin wrapper over this.
  */
-export async function getCurrentAccount(): Promise<AccountContext> {
+export const getCurrentAccount = cache(async function getCurrentAccount(): Promise<AccountContext> {
   const supabase = await createClient();
 
   const {
@@ -184,6 +193,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
         subscriptionStatus: "active",
         subscriptionPlan: "premium",
         trialEndsAt: null,
+        usage: { users: 0, whatsappNumbers: 0, contacts: 0, chatbot_flows: 0, broadcast_messages_month: 0 },
       };
     }
     throw new ForbiddenError("Profile is not linked to an account");
@@ -217,6 +227,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
         subscriptionStatus: "active",
         subscriptionPlan: "premium",
         trialEndsAt: null,
+        usage: { users: 0, whatsappNumbers: 0, contacts: 0, chatbot_flows: 0, broadcast_messages_month: 0 },
       };
     }
     throw new ForbiddenError("Profile is not linked to an account");
@@ -236,6 +247,46 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     // Column doesn't exist yet (pre-040 schema) — treat as null.
   }
 
+  // Fetch usage counters gracefully (degrades if migration not yet applied)
+  let usage = { users: 0, whatsappNumbers: 0, contacts: 0, chatbot_flows: 0, broadcast_messages_month: 0 };
+  try {
+    const { data: usageData } = await supabase
+      .from("accounts")
+      .select("users_count, whatsapp_numbers_count, contacts_count, chatbot_flows_count")
+      .eq("id", data.account_id)
+      .maybeSingle();
+      
+    if (usageData) {
+      usage.users = usageData.users_count ?? 0;
+      usage.whatsappNumbers = usageData.whatsapp_numbers_count ?? 0;
+      usage.contacts = usageData.contacts_count ?? 0;
+      usage.chatbot_flows = usageData.chatbot_flows_count ?? 0;
+    }
+  } catch {
+    // Schema not updated yet
+  }
+
+  // Fetch monthly broadcast usage gracefully
+  const startOfMonth = new Date();
+  startOfMonth.setDate(1);
+  startOfMonth.setHours(0, 0, 0, 0);
+  const startOfMonthStr = startOfMonth.toISOString().split('T')[0];
+
+  try {
+    const { data: broadcastData } = await supabase
+      .from("account_broadcast_usage")
+      .select("message_count")
+      .eq("account_id", data.account_id)
+      .eq("usage_month", startOfMonthStr)
+      .maybeSingle();
+      
+    if (broadcastData) {
+      usage.broadcast_messages_month = broadcastData.message_count ?? 0;
+    }
+  } catch {
+    // Schema not updated yet
+  }
+
   return {
     supabase,
     userId: user.id,
@@ -246,8 +297,9 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     subscriptionStatus: account.subscription_status ?? "trial",
     subscriptionPlan: account.subscription_plan ?? "basic",
     trialEndsAt,
+    usage,
   };
-}
+});
 
 /**
  * Resolve the caller's account context and enforce a minimum role.
@@ -367,5 +419,6 @@ export async function getAdminAccount(): Promise<AccountContext> {
     subscriptionPlan: accData.subscription_plan,
     trialEndsAt: adminTrialEndsAt,
     isSuperAdmin: true,
+    usage: { users: 0, whatsappNumbers: 0, contacts: 0, chatbot_flows: 0, broadcast_messages_month: 0 },
   };
 }

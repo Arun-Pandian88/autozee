@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Script from "next/script";
+import { toast } from "sonner";
 
 interface BillingClientProps {
   accountId: string;
@@ -43,12 +44,12 @@ export function BillingClient({
       });
       const data = await res.json();
 
-      if (!res.ok) throw new Error(data.error || "Failed to create order");
+      if (!res.ok) throw new Error(data.error || "Failed to create subscription");
 
       const { order, devMock } = data;
 
       // ── Dev mock: no real Razorpay popup needed ───────────────────────
-      // When RAZORPAY_DEV_MOCK=true the server returns a fake order.
+      // When RAZORPAY_DEV_MOCK=true the server returns a fake subscription.
       // We skip the payment UI and go straight to sync-dev to update the DB.
       if (devMock) {
         const syncRes = await fetch("/api/billing/sync-dev", {
@@ -67,25 +68,23 @@ export function BillingClient({
 
       const options = {
         key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-        amount: order.amount,
-        currency: order.currency,
         name: "Autozee",
         description: `${tier.charAt(0).toUpperCase() + tier.slice(1)} — ${cycle.charAt(0).toUpperCase() + cycle.slice(1)} subscription`,
-        order_id: order.id,
+        ...(order.id.startsWith("sub_") ? { subscription_id: order.id } : { order_id: order.id }),
         handler: async function(response: {
-          razorpay_order_id: string;
+          razorpay_order_id?: string;
+          razorpay_subscription_id?: string;
           razorpay_payment_id: string;
           razorpay_signature: string;
         }) {
           try {
             // Always verify payment server-side and update DB immediately.
-            // Works in both development and production — does NOT rely solely
-            // on the async Razorpay webhook arriving.
             const verifyRes = await fetch("/api/billing/verify-payment", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 razorpay_order_id: response.razorpay_order_id,
+                razorpay_subscription_id: response.razorpay_subscription_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
                 plan,
@@ -104,11 +103,16 @@ export function BillingClient({
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           } catch (error: any) {
             console.error("Payment sync failed:", error);
-            alert("Payment succeeded but database update failed! Error: " + error.message);
+            toast.error("Payment succeeded but DB update failed", {
+              description: error.message,
+            });
             setLoadingPlan(null);
           }
         },
-        prefill: { name: accountName },
+        prefill: {
+          name: accountName,
+          vpa: "arunanimator88@oksbi",
+        },
         theme: { color: "#7c3aed" },
         notes: { account_id: accountId, plan },
       };
@@ -122,12 +126,14 @@ export function BillingClient({
       const rzp = new (window as any).Razorpay(options);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       rzp.on("payment.failed", function (response: any) {
-        alert(`Payment failed: ${response.error.description}`);
+        toast.error("Payment failed", {
+          description: response.error.description,
+        });
       });
       rzp.open();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err: any) {
-      alert(err.message);
+      toast.error("Checkout error", { description: err.message });
     } finally {
       setLoadingPlan(null);
     }

@@ -32,13 +32,15 @@ export async function POST(request: Request) {
 
     const {
       razorpay_order_id,
+      razorpay_subscription_id,
       razorpay_payment_id,
       razorpay_signature,
       plan,
     } = await request.json();
 
     // ── 1. Input validation ────────────────────────────────────────────────
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    const idToVerify = razorpay_subscription_id || razorpay_order_id;
+    if (!idToVerify || !razorpay_payment_id || !razorpay_signature) {
       return NextResponse.json(
         { error: "Missing payment verification fields" },
         { status: 400 }
@@ -50,7 +52,6 @@ export async function POST(request: Request) {
     }
 
     // ── 2. Verify Razorpay HMAC signature ──────────────────────────────────
-    // Razorpay signs: order_id + "|" + payment_id with the key secret
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
     if (!keySecret) {
       console.error("[verify-payment] RAZORPAY_KEY_SECRET not set");
@@ -60,7 +61,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+    // Razorpay signs Orders as: order_id + "|" + payment_id
+    // Razorpay signs Subscriptions as: payment_id + "|" + subscription_id
+    const body = razorpay_subscription_id 
+      ? `${razorpay_payment_id}|${razorpay_subscription_id}`
+      : `${razorpay_order_id}|${razorpay_payment_id}`;
+      
     const expectedSignature = crypto
       .createHmac("sha256", keySecret)
       .update(body)

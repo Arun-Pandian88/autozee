@@ -576,9 +576,10 @@ export function TemplateManager() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEdit(template)}
-                        title={t('editTitle')}
+                        disabled={template.name === 'hello_world' || template.name.startsWith('sample_')}
+                        title={template.name === 'hello_world' || template.name.startsWith('sample_') ? 'Sample templates cannot be edited' : t('editTitle')}
                         aria-label={t('editLabel')}
-                        className="text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 px-2"
+                        className="text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 px-2 disabled:opacity-50"
                       >
                         <Pencil className="size-3.5" />
                         {t('edit')}
@@ -589,9 +590,10 @@ export function TemplateManager() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEdit(template)}
-                        title={t('resubmitTitle')}
+                        disabled={template.name === 'hello_world' || template.name.startsWith('sample_')}
+                        title={template.name === 'hello_world' || template.name.startsWith('sample_') ? 'Sample templates cannot be edited' : t('resubmitTitle')}
                         aria-label={t('resubmitLabel')}
-                        className="text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 px-2"
+                        className="text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 px-2 disabled:opacity-50"
                       >
                         <RotateCcw className="size-3.5" />
                         {t('resubmit')}
@@ -1063,8 +1065,9 @@ export function TemplateManager() {
             </Button>
             <Button
               onClick={handleSubmit}
-              disabled={submitting || form.category === 'Authentication'}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground"
+              disabled={submitting || form.category === 'Authentication' || form.name === 'hello_world' || form.name.startsWith('sample_')}
+              title={form.name === 'hello_world' || form.name.startsWith('sample_') ? 'Sample templates cannot be edited or created' : undefined}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-50"
             >
               {submitting ? (
                 <>

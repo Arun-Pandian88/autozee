@@ -80,7 +80,7 @@ function SignupPageInner() {
     });
 
     if (error) {
-      setError(error.message);
+      setError(error.message || "Sign up failed. Please try again.");
       setLoading(false);
       return;
     }

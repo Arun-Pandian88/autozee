@@ -32,7 +32,7 @@ export default function ForgotPasswordPage() {
     });
 
     if (error) {
-      setError(error.message);
+      setError(error.message || "Failed to send reset link.");
       setLoading(false);
       return;
     }

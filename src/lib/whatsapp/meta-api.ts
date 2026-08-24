@@ -27,15 +27,36 @@ interface MetaErrorResponse {
   error?: { message?: string; code?: number; type?: string }
 }
 
+export class MetaApiError extends Error {
+  constructor(
+    message: string,
+    public readonly code?: number,
+    public readonly subcode?: number
+  ) {
+    super(message)
+    this.name = 'MetaApiError'
+  }
+}
+
 async function throwMetaError(response: Response, fallback: string): Promise<never> {
   let message = fallback
+  let code: number | undefined
+  let subcode: number | undefined
   try {
-    const data = (await response.json()) as MetaErrorResponse
-    if (data.error?.message) message = data.error.message
+    const data = (await response.json()) as MetaErrorResponse & { error?: { error_user_msg?: string; code?: number; error_subcode?: number } }
+    if (data.error) {
+      code = data.error.code
+      subcode = data.error.error_subcode
+      if (data.error.error_user_msg) {
+        message = data.error.error_user_msg
+      } else if (data.error.message) {
+        message = data.error.message
+      }
+    }
   } catch {
     // response body wasn't JSON — keep the fallback
   }
-  throw new Error(message)
+  throw new MetaApiError(message, code, subcode)
 }
 
 // ============================================================

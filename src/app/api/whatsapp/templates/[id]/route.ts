@@ -4,6 +4,7 @@ import { decrypt } from '@/lib/whatsapp/encryption'
 import {
   deleteMessageTemplate,
   editMessageTemplate,
+  MetaApiError,
 } from '@/lib/whatsapp/meta-api'
 import {
   validateTemplatePayload,
@@ -298,8 +299,15 @@ export async function DELETE(
           metaTemplateId: existing.meta_template_id,
         })
       } catch (e) {
-        const message = e instanceof Error ? e.message : 'Meta delete failed.'
-        return NextResponse.json({ error: message }, { status: 502 })
+        // Meta subcode 2388094 means "Sample templates cannot be edited or deleted."
+        // We still want to let the user remove it from their CRM view, so we swallow
+        // this specific error and proceed with local deletion.
+        if (e instanceof MetaApiError && e.subcode === 2388094) {
+          console.log(`Skipped Meta delete for sample template ${existing.name}`)
+        } else {
+          const message = e instanceof Error ? e.message : 'Meta delete failed.'
+          return NextResponse.json({ error: message }, { status: 502 })
+        }
       }
     }
 
