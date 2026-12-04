@@ -105,17 +105,43 @@ export async function loadConversationsSeries(
   db: DB,
   rangeDays: number,
 ): Promise<ConversationsSeriesPoint[]> {
+  const keys = lastNDayKeys(rangeDays)
+  const buckets = new Map<string, { incoming: number; outgoing: number }>()
+  for (const k of keys) buckets.set(k, { incoming: 0, outgoing: 0 })
+
+  const tzOffsetMinutes = new Date().getTimezoneOffset()
+
+  // Prefer server-side SQL aggregation (migration 042) to avoid downloading
+  // thousands of raw message rows into the browser. Falls back cleanly if
+  // the RPC hasn't been applied yet.
+  if (typeof db.rpc === 'function') {
+    const { data: rpcData, error: rpcErr } = await db.rpc(
+      'get_dashboard_conversations_series',
+      { p_days: rangeDays, p_tz_offset_minutes: tzOffsetMinutes },
+    )
+    if (!rpcErr && Array.isArray(rpcData)) {
+      for (const row of rpcData as {
+        day_key: string
+        incoming: number | string
+        outgoing: number | string
+      }[]) {
+        const bucket = buckets.get(row.day_key)
+        if (!bucket) continue
+        bucket.incoming = Number(row.incoming) || 0
+        bucket.outgoing = Number(row.outgoing) || 0
+      }
+      return keys.map((day) => ({ day, ...(buckets.get(day) ?? { incoming: 0, outgoing: 0 }) }))
+    }
+  }
+
   const start = daysAgoStart(rangeDays - 1).toISOString()
   const { data, error } = await db
     .from('messages')
     .select('created_at, sender_type')
     .gte('created_at', start)
     .order('created_at', { ascending: true })
+    .limit(5000)
   if (error) throw error
-
-  const keys = lastNDayKeys(rangeDays)
-  const buckets = new Map<string, { incoming: number; outgoing: number }>()
-  for (const k of keys) buckets.set(k, { incoming: 0, outgoing: 0 })
 
   for (const row of (data ?? []) as { created_at: string; sender_type: string }[]) {
     const key = localDayKey(row.created_at)
@@ -170,11 +196,35 @@ export async function loadPipelineDonut(db: DB): Promise<PipelineDonutData> {
 // --- 4. Response time by day of week ----------------------------------
 
 export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
-  // Pull the last 14 days of messages in one shot, then walk per
-  // conversation to find each "first inbound" → "first subsequent
-  // outbound" pair. 14 days gives us both "this week" + "last week"
-  // with enough overlap if the user opens the dashboard late on a
-  // Monday.
+  const tzOffsetMinutes = new Date().getTimezoneOffset()
+
+  // Prefer server-side SQL aggregation (migration 042).
+  if (typeof db.rpc === 'function') {
+    const { data: rpcData, error: rpcErr } = await db.rpc(
+      'get_dashboard_response_time',
+      { p_tz_offset_minutes: tzOffsetMinutes },
+    )
+    if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
+      const rows = rpcData as {
+        dow: number
+        avg_minutes: number | null
+        samples: number | string
+        this_week_avg: number | null
+        last_week_avg: number | null
+      }[]
+      return {
+        buckets: rows.map((r) => ({
+          dow: Number(r.dow),
+          avgMinutes: r.avg_minutes !== null ? Number(r.avg_minutes) : null,
+          samples: Number(r.samples) || 0,
+        })),
+        thisWeekAvg: rows[0].this_week_avg !== null ? Number(rows[0].this_week_avg) : null,
+        lastWeekAvg: rows[0].last_week_avg !== null ? Number(rows[0].last_week_avg) : null,
+      }
+    }
+  }
+
+  // Fallback: pull the last 14 days of messages (bounded) and aggregate client-side.
   const fourteenDaysAgo = daysAgoStart(13).toISOString()
   const { data, error } = await db
     .from('messages')
@@ -182,6 +232,7 @@ export async function loadResponseTime(db: DB): Promise<ResponseTimeSummary> {
     .gte('created_at', fourteenDaysAgo)
     .order('conversation_id', { ascending: true })
     .order('created_at', { ascending: true })
+    .limit(5000)
   if (error) throw error
 
   const rows = (data ?? []) as {

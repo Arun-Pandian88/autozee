@@ -314,14 +314,14 @@ function TriggerPanel({
             </label>
             <KeywordsInput
               keywords={
-                Array.isArray(state.trigger_config.keywords)
+                Array.isArray(state.trigger_config?.keywords)
                   ? (state.trigger_config.keywords as string[])
                   : []
               }
               onChange={(keywords) =>
                 setState((s) => ({
                   ...s,
-                  trigger_config: { ...s.trigger_config, keywords },
+                  trigger_config: { ...(s.trigger_config || {}), keywords },
                 }))
               }
               t={t}

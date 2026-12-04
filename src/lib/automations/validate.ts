@@ -198,6 +198,10 @@ export function validateTriggerForActivation(
         message: 'reply ids cannot be empty strings',
       })
     }
+  } else if (triggerType === 'incoming_webhook') {
+    if (cfg.phone_path !== undefined && !nonEmpty(cfg.phone_path)) {
+      issues.push({ path: 'trigger.phone_path', message: 'phone path cannot be empty if provided' })
+    }
   }
 
   return issues

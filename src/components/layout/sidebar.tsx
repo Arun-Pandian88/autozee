@@ -11,7 +11,6 @@ import {
   Bell,
   Bot,
   Crown,
-  CreditCard,
   GitBranch,
   LayoutDashboard,
   LogOut,
@@ -81,21 +80,7 @@ import {
 import {
   KeyRound,
   PlugZap,
-  Lock,
 } from "lucide-react";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { UpgradeModal } from "@/components/ui/upgrade-modal";
-import {
-  isFeatureAvailableForPlan,
-  getMinimumPlanForFeature,
-  getSubscriptionTier,
-  type FeatureKey,
-} from "@/lib/auth/features";
 
 interface NavItem {
   href: string;
@@ -107,7 +92,6 @@ interface NavItem {
    * Purely informational — doesn't affect routing or access.
    */
   beta?: boolean;
-  featureKey?: FeatureKey;
 }
 
 const navItems: NavItem[] = [
@@ -118,14 +102,13 @@ const navItems: NavItem[] = [
   { href: "/pipelines", labelKey: "pipelines", icon: GitBranch },
   { href: "/broadcasts", labelKey: "broadcasts", icon: Radio },
   { href: "/automations", labelKey: "automations", icon: Zap },
-  { href: "/flows", labelKey: "flows", icon: Workflow, beta: true, featureKey: "flow_builder" },
-  { href: "/agents", labelKey: "aiAgents", icon: Bot, featureKey: "ai_agents" },
-  { href: "/settings?tab=api", labelKey: "apiAccess", icon: KeyRound, featureKey: "api_access" },
-  { href: "/settings?tab=whatsapp", labelKey: "webhooks", icon: PlugZap, featureKey: "webhooks" },
+  { href: "/flows", labelKey: "flows", icon: Workflow, beta: true },
+  { href: "/agents", labelKey: "aiAgents", icon: Bot },
+  { href: "/settings?tab=api", labelKey: "apiAccess", icon: KeyRound },
+  { href: "/settings?tab=whatsapp", labelKey: "webhooks", icon: PlugZap },
 ];
 
 const bottomNavItems = [
-  { href: "/billing", labelKey: "billing", icon: CreditCard },
   { href: "/settings", labelKey: "settings", icon: Settings },
 ];
 
@@ -140,22 +123,9 @@ import { useTranslations } from "next-intl";
 export function Sidebar({ open = false, onClose }: SidebarProps) {
   const t = useTranslations("Sidebar");
   const pathname = usePathname();
-  const { profile, profileLoading, account, accountRole, signOut, subscriptionPlan } = useAuth();
+  const { profile, profileLoading, account, accountRole, signOut } = useAuth();
   const totalUnread = useTotalUnread();
   const unreadNotifications = useUnreadNotifications();
-
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const [upgradeFeature, setUpgradeFeature] = useState("");
-  const [upgradeRequiredPlan, setUpgradeRequiredPlan] = useState("");
-
-  const handleLockedClick = (e: React.MouseEvent, featureKey: FeatureKey, labelKey: string) => {
-    e.preventDefault();
-    const required = getMinimumPlanForFeature(featureKey);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    setUpgradeFeature(t(labelKey as any));
-    setUpgradeRequiredPlan(required);
-    setUpgradeOpen(true);
-  };
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it
@@ -266,76 +236,48 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
               const showNotificationBadge =
                 item.href === "/notifications" && unreadNotifications > 0;
 
-              // Features are locked if the plan doesn't support them, or if the account is cancelled
-              const isLocked = item.featureKey
-                ? !isFeatureAvailableForPlan(account?.subscription_plan, item.featureKey) || 
-                  (account?.subscription_status !== 'active' && account?.subscription_status !== 'trial')
-                : false;
-
-              const linkContent = (
-                <Link
-                  href={isLocked ? "#" : item.href}
-                  onClick={(e) => {
-                    if (isLocked && item.featureKey) {
-                      handleLockedClick(e, item.featureKey, item.labelKey);
-                    }
-                  }}
-                  className={cn(
-                    // Taller on mobile so fingers can hit the row reliably (≥44px).
-                    "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors lg:py-2 w-full",
-                    isActive
-                      ? "bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    isLocked && "opacity-75 cursor-not-allowed hover:bg-transparent"
-                  )}
-                >
-                  <item.icon className="h-4 w-4" />
-                  <span className="flex-1 flex items-center gap-1.5">
-                    {t(item.labelKey as string)}
-                    {isLocked && <Lock className="h-3 w-3 text-muted-foreground/70" />}
-                  </span>
-                  {item.beta && (
-                    <span
-                      aria-label={t("beta")}
-                      className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300"
-                    >
-                      {t("beta")}
-                    </span>
-                  )}
-                  {showUnreadDot && (
-                    <span
-                      aria-label={t("unreadConversations", { count: totalUnread })}
-                      className="relative flex h-2 w-2"
-                    >
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-                    </span>
-                  )}
-                  {showNotificationBadge && (
-                    <span
-                      aria-label={t("unreadNotifications", { count: unreadNotifications })}
-                      className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground"
-                    >
-                      {unreadNotifications > 9 ? "9+" : unreadNotifications}
-                    </span>
-                  )}
-                </Link>
-              );
-
               return (
                 <li key={item.href}>
-                  {isLocked ? (
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger render={linkContent} />
-                        <TooltipContent side="right">
-                          Available in {getMinimumPlanForFeature(item.featureKey!)} Plan
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  ) : (
-                    linkContent
-                  )}
+                  <Link
+                    href={item.href}
+                    className={cn(
+                      // Taller on mobile so fingers can hit the row reliably (≥44px).
+                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors lg:py-2 w-full",
+                      isActive
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <item.icon className="h-4 w-4" />
+                    <span className="flex-1 flex items-center gap-1.5">
+                      {t(item.labelKey as string)}
+                    </span>
+                    {item.beta && (
+                      <span
+                        aria-label={t("beta")}
+                        className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300"
+                      >
+                        {t("beta")}
+                      </span>
+                    )}
+                    {showUnreadDot && (
+                      <span
+                        aria-label={t("unreadConversations", { count: totalUnread })}
+                        className="relative flex h-2 w-2"
+                      >
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+                      </span>
+                    )}
+                    {showNotificationBadge && (
+                      <span
+                        aria-label={t("unreadNotifications", { count: unreadNotifications })}
+                        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground"
+                      >
+                        {unreadNotifications > 9 ? "9+" : unreadNotifications}
+                      </span>
+                    )}
+                  </Link>
                 </li>
               );
             })}
@@ -359,11 +301,6 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                   >
                     <item.icon className="h-4 w-4 shrink-0" />
                     <span className="flex-1">{t(item.labelKey as string)}</span>
-                    {item.href === "/billing" && (
-                      <span className="inline-flex shrink-0 items-center rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-primary border border-primary/20">
-                        {getSubscriptionTier(account?.subscription_plan)}
-                      </span>
-                    )}
                   </Link>
                 </li>
               );
@@ -474,13 +411,6 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           </DropdownMenu>
         </div>
       </aside>
-
-      <UpgradeModal
-        open={upgradeOpen}
-        onOpenChange={setUpgradeOpen}
-        featureName={upgradeFeature}
-        requiredPlan={upgradeRequiredPlan}
-      />
     </>
   );
 }

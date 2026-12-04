@@ -44,6 +44,8 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
 
 
 
+const CONVERSATION_PAGE_SIZE = 100;
+
 type InboxFilter = ConversationStatus | "all" | "unread";
 
 export function ConversationList({
@@ -66,6 +68,9 @@ export function ConversationList({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [loading, setLoading] = useState(true);
+  const [limit, setLimit] = useState(CONVERSATION_PAGE_SIZE);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
   // Broadcast audience filtering. Company is an exact match on the field.
@@ -98,7 +103,8 @@ export function ConversationList({
       const { data, error } = await supabase
         .from("conversations")
         .select(CONVERSATION_SELECT)
-        .order("last_message_at", { ascending: false });
+        .order("last_message_at", { ascending: false })
+        .limit(limit);
 
       if (cancelled) return;
 
@@ -111,11 +117,15 @@ export function ConversationList({
           code: error.code,
         });
         setLoading(false);
+        setLoadingMore(false);
         return;
       }
 
-      onConversationsLoadedRef.current(normalizeConversations(data ?? []));
+      const rows = data ?? [];
+      setHasMore(rows.length === limit);
+      onConversationsLoadedRef.current(normalizeConversations(rows));
       setLoading(false);
+      setLoadingMore(false);
     })();
 
     return () => {
@@ -124,7 +134,7 @@ export function ConversationList({
     // `resyncToken` is included so the parent can force a refetch when
     // the realtime channel reconnects or the tab regains focus — catches
     // up on any events sent while the WS was disconnected or throttled.
-  }, [resyncToken]);
+  }, [resyncToken, limit]);
 
   // Tag definitions for the filter picker — loaded once so labels/colours
   // stay stable regardless of which conversations happen to be loaded.
@@ -416,6 +426,19 @@ export function ConversationList({
                 t={t}
               />
             ))}
+            {hasMore && (
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => {
+                  setLoadingMore(true);
+                  setLimit((prev) => prev + CONVERSATION_PAGE_SIZE);
+                }}
+                className="mx-3 my-3 rounded-lg border border-border bg-muted/40 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+              >
+                {loadingMore ? "Loading..." : "Load more conversations"}
+              </button>
+            )}
           </div>
         )}
       </ScrollArea>

@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/admin/', '/api/', '/settings/', '/dashboard/'],
+      disallow: ['/api/', '/settings/', '/dashboard/'],
     },
     sitemap: 'https://autozee.ai/sitemap.xml',
   };

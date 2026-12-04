@@ -37,10 +37,6 @@ import { hasMinRole, type AccountRole } from "./roles";
 // ---------------------------------------------------------------------------
 
 export type Permission =
-  // Super Admin only
-  | "view_all_tenants"
-  | "manage_plans_pricing"
-  | "suspend_any_tenant"
   // Owner only
   | "manage_billing"
   // Owner + Manager (admin+)
@@ -61,9 +57,7 @@ export type Permission =
   | "invite_as_agent";  // owner + manager
 
 export interface PermissionContext {
-  isSuperAdmin: boolean;
   role: AccountRole;
-  subscriptionStatus: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -81,43 +75,7 @@ export function hasPermission(
   permission: Permission,
   extra?: { targetRole?: AccountRole }
 ): boolean {
-  const { isSuperAdmin, role } = ctx;
-
-  // ── Super Admin exclusive ─────────────────────────────────────────────────
-  if (
-    permission === "view_all_tenants" ||
-    permission === "manage_plans_pricing" ||
-    permission === "suspend_any_tenant"
-  ) {
-    return isSuperAdmin;
-  }
-
-  // Super admins bypass all other checks (can see/do everything a tenant can)
-  if (isSuperAdmin) return true;
-
-  // ── Subscription write-guard ─────────────────────────────────────────────
-  // Read-only actions are allowed in expired/cancelled states.
-  // Write actions require an active subscription.
-  const isReadOnly =
-    ctx.subscriptionStatus === "expired" ||
-    ctx.subscriptionStatus === "cancelled";
-
-  const WRITE_ACTIONS: Permission[] = [
-    "invite_team",
-    "remove_team",
-    "send_messages",
-    "create_campaigns",
-    "edit_flows",
-    "delete_contacts",
-    "create_flow",
-    "edit_account_settings",
-    "invite_as_admin",
-    "invite_as_agent",
-  ];
-
-  if (isReadOnly && WRITE_ACTIONS.includes(permission)) {
-    return false;
-  }
+  const { role } = ctx;
 
   // ── Owner-only ────────────────────────────────────────────────────────────
   if (permission === "manage_billing") {
@@ -194,28 +152,6 @@ export function requirePermission(
 }
 
 // ---------------------------------------------------------------------------
-// Read-only mode guard
-// ---------------------------------------------------------------------------
-
-/**
- * Throws ForbiddenError when the account is in expired or cancelled state.
- * Call this at the top of any write API route as a blanket guard.
- */
-export function requireWriteAccess(ctx: PermissionContext): void {
-  if (
-    ctx.subscriptionStatus === "expired" ||
-    ctx.subscriptionStatus === "cancelled"
-  ) {
-    const isExpired = ctx.subscriptionStatus === "expired";
-    throw new ForbiddenError(
-      isExpired
-        ? "Your subscription has expired. Reactivate your plan to continue."
-        : "Your account is cancelled (read-only). Reactivate to make changes."
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Error message helper
 // ---------------------------------------------------------------------------
 
@@ -224,10 +160,6 @@ function permissionErrorMessage(
   targetRole?: AccountRole
 ): string {
   switch (permission) {
-    case "view_all_tenants":
-    case "manage_plans_pricing":
-    case "suspend_any_tenant":
-      return "Super Admin access required.";
     case "manage_billing":
       return "Only the account owner can manage billing.";
     case "invite_team":

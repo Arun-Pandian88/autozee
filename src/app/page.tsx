@@ -10,82 +10,6 @@ import {
 import { WhatsAppWidget } from "@/components/ui/whatsapp-widget";
 
 /* ─── data ─────────────────────────────────────────── */
-// Base prices (INR) — same as billing dashboard (PRICES_INR in billing-client.tsx)
-// Final price = base * 1.15 (15% markup included)
-const PRICES_BASE = {
-  basic:   { monthly: 499,   yearly: 4_790  },
-  pro:     { monthly: 999,   yearly: 9_590  },
-  premium: { monthly: 4_999, yearly: 47_990 },
-};
-
-const PLANS = [
-  {
-    name: "Basic",
-    tier: "basic",
-    desc: "Essential WhatsApp tools for solo operators.",
-    // monthly price with 15% markup
-    monthly: Math.round(PRICES_BASE.basic.monthly * 1.15),
-    // yearly total with 15% markup (billed annually)
-    yearly: Math.round(PRICES_BASE.basic.yearly * 1.15),
-    yearlyPerMonth: Math.round(Math.round(PRICES_BASE.basic.yearly * 1.15) / 12),
-    highlight: false, badge: null,
-    features: [
-      "Up to 1,000 contacts",
-      "Shared inbox (1 seat)",
-      "1 chatbot flow (keyword-based)",
-      "Business-hours auto-reply",
-      "Welcome message automation",
-      "Fixed FAQ auto-reply (5–10 Q&A)",
-    ],
-    notIncluded: ["Broadcasts", "Drip / follow-up automation", "Unlimited chatbot flows", "AI auto-reply"],
-    cta: "Start free trial",
-  },
-  {
-    name: "Pro",
-    tier: "pro",
-    desc: "For growing teams that automate customer journeys.",
-    monthly: Math.round(PRICES_BASE.pro.monthly * 1.15),
-    yearly: Math.round(PRICES_BASE.pro.yearly * 1.15),
-    yearlyPerMonth: Math.round(Math.round(PRICES_BASE.pro.yearly * 1.15) / 12),
-    highlight: true, badge: "Most popular",
-    features: [
-      "Up to 5,000 contacts",
-      "3 team seats",
-      "1,000 broadcast messages / month",
-      "Unlimited chatbot flows (multi-step, button menus)",
-      "Drip / follow-up automation",
-      "Keyword-based auto-tagging",
-      "Abandoned-inquiry recovery",
-      "Everything in Basic",
-    ],
-    notIncluded: ["AI auto-reply", "Lead scoring"],
-    cta: "Start free trial",
-  },
-  {
-    name: "Premium",
-    tier: "premium",
-    desc: "AI-powered growth for high-volume businesses.",
-    monthly: Math.round(PRICES_BASE.premium.monthly * 1.15),
-    yearly: Math.round(PRICES_BASE.premium.yearly * 1.15),
-    yearlyPerMonth: Math.round(Math.round(PRICES_BASE.premium.yearly * 1.15) / 12),
-    highlight: false, badge: null,
-    features: [
-      "Up to 10,000 contacts",
-      "10 team seats",
-      "2,000 broadcast messages / month",
-      "AI auto-reply (FAQ knowledge base)",
-      "Lead scoring automation",
-      "Multi-number bot routing (sales vs support)",
-      "Festival / birthday auto-campaigns",
-      "Click-to-WhatsApp Ads automation",
-      "Everything in Pro",
-      "Priority 24/7 support",
-    ],
-    notIncluded: [],
-    cta: "Start free trial",
-  },
-];
-
 const TESTIMONIALS = [
   { name: "Karthik Raj", role: "Owner", company: "Aura Salon Chennai", avatar: "KR", body: "Autozee automated our appointment bookings and reminders. Our no-show rate dropped by 40% in just two weeks.", stars: 5 },
   { name: "Dr. Ananya", role: "Chief Dermatologist", company: "Chennai Skin Clinic", avatar: "DA", body: "Sending automated follow-ups for post-treatment care has been a game-changer for our patient retention and satisfaction.", stars: 5 },
@@ -115,7 +39,6 @@ const METRICS = [
 /* ─── component ─────────────────────────────────────── */
 export default function LandingPage() {
   const { mode, toggleMode } = useTheme();
-  const [yearly, setYearly] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
@@ -139,11 +62,6 @@ export default function LandingPage() {
             "operatingSystem": "Web",
             "applicationCategory": "BusinessApplication",
             "url": "https://autozee.ai",
-            "offers": {
-              "@type": "Offer",
-              "price": "499",
-              "priceCurrency": "INR"
-            },
             "aggregateRating": {
               "@type": "AggregateRating",
               "ratingValue": "4.9",
@@ -171,7 +89,6 @@ export default function LandingPage() {
             <a href="#features" className="lp-nav-link">Features</a>
             <a href="#how" className="lp-nav-link">How it works</a>
             <a href="#testimonials" className="lp-nav-link">Reviews</a>
-            <a href="#pricing" className="lp-nav-link">Pricing</a>
             <a href="#contact" className="lp-nav-link">Contact</a>
             <button onClick={() => setShowPrivacy(true)} className="lp-nav-link" style={{background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'inherit'}}>Privacy</button>
           </div>
@@ -214,7 +131,7 @@ export default function LandingPage() {
 
           <div className="hero-ctas">
             <Link href="/login" className="hero-cta-primary">
-              Start free trial — 7 days
+              Get started
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
             </Link>
             <a href="#features" className="hero-cta-ghost">
@@ -466,91 +383,6 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ─── PRICING ─── */}
-      <section id="pricing" className="lp-section lp-section--alt">
-        <div className="lp-section-inner">
-          <div className="lp-eyebrow">Pricing</div>
-          <h2 className="lp-h2">Simple, transparent pricing</h2>
-          <p className="lp-h2-sub">Start with a 7-day free trial. No credit card required. Cancel anytime.</p>
-
-          {/* toggle */}
-          <div className="price-toggle-wrap">
-            <span className={`price-toggle-label ${!yearly?"price-toggle-label--on":""}`}>Monthly</span>
-            <button
-              id="billing-toggle"
-              role="switch"
-              aria-checked={yearly}
-              onClick={()=>setYearly(v=>!v)}
-              className={`price-switch ${yearly?"price-switch--on":""}`}
-            >
-              <span className="price-switch-thumb"/>
-            </button>
-            <span className={`price-toggle-label ${yearly?"price-toggle-label--on":""}`}>
-              Yearly
-              <span className="price-save-badge">Save 20%</span>
-            </span>
-          </div>
-
-          <div className="price-grid">
-            {PLANS.map(plan => {
-              const displayPrice = yearly ? plan.yearlyPerMonth : plan.monthly;
-              return (
-                <div key={plan.name} className={`price-card ${plan.highlight?"price-card--hl":""}`}>
-                  {plan.highlight && <div className="price-card-glow" aria-hidden="true"/>}
-                  {plan.badge && <div className="price-badge">{plan.badge}</div>}
-
-                  <div className="price-top">
-                    <div className="price-name">{plan.name}</div>
-                    <div className="price-desc">{plan.desc}</div>
-                    <div className="price-amount-row">
-                      <span className="price-currency">₹</span>
-                      <span className="price-amount">{displayPrice.toLocaleString("en-IN")}</span>
-                      <span className="price-per">/mo</span>
-                    </div>
-                    {yearly && (
-                      <div className="price-yearly-note">
-                        Billed ₹{plan.yearly.toLocaleString("en-IN")} annually — save 20%
-                      </div>
-                    )}
-                    <div className="price-tax-note">Incl. 15% Markup</div>
-                  </div>
-
-                  <ul className="price-feats">
-                    {plan.features.map(f => (
-                      <li key={f} className="price-feat">
-                        <svg className="price-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                        {f}
-                      </li>
-                    ))}
-                    {plan.notIncluded.map(f => (
-                      <li key={f} className="price-feat price-feat--no">
-                        <svg className="price-cross" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                        {f}
-                      </li>
-                    ))}
-                  </ul>
-
-                  <Link href="/login" className={plan.highlight?"price-cta-hl":"price-cta"}>
-                    {plan.cta}
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                  </Link>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="price-enterprise">
-            <div className="price-enterprise-inner">
-              <div>
-                <p className="price-enterprise-title">Need a custom plan?</p>
-                <p className="price-enterprise-sub">For agencies, franchises, or 100K+ contact databases — we&apos;ll build something tailored.</p>
-              </div>
-              <a href="mailto:sales@autozee.ai" className="price-enterprise-cta">Talk to sales →</a>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ─── CONTACT FORM ─── */}
       <section id="contact" className="lp-section">
         <div className="lp-section-inner">
@@ -589,10 +421,6 @@ export default function LandingPage() {
         <div className="final-cta-orb final-cta-orb-1" aria-hidden="true"/>
         <div className="final-cta-orb final-cta-orb-2" aria-hidden="true"/>
         <div className="final-cta-inner">
-          <div className="final-cta-badge">
-            <span className="final-cta-badge-dot"/>
-            7-day free trial · No credit card
-          </div>
           <h2 className="final-cta-h2">
             Your competitors are already<br/>
             <span className="hero-gradient">closing deals on WhatsApp</span>
@@ -602,12 +430,10 @@ export default function LandingPage() {
           </p>
           <div className="final-cta-actions">
             <Link href="/login" className="hero-cta-primary hero-cta-primary--xl">
-              Start your free trial
+              Get started
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
             </Link>
             <div className="final-cta-trust">
-              <span>✓ No credit card</span>
-              <span>✓ Cancel anytime</span>
               <span>✓ Live in 30 min</span>
             </div>
             <Link href="/login" className="final-cta-signin">Already have an account? Sign in →</Link>
@@ -636,7 +462,6 @@ export default function LandingPage() {
             <div className="lp-footer-col">
               <div className="lp-footer-col-title">Product</div>
               <a href="#features" className="lp-footer-link">Features</a>
-              <a href="#pricing" className="lp-footer-link">Pricing</a>
               <a href="#how" className="lp-footer-link">How it works</a>
               <a href="#testimonials" className="lp-footer-link">Reviews</a>
             </div>

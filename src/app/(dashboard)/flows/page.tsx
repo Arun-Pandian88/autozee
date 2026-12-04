@@ -427,7 +427,7 @@ function FlowCard({
 
 function describeTrigger(flow: FlowRow, t: ReturnType<typeof useTranslations>): string {
   if (flow.trigger_type === "keyword") {
-    const keywords = Array.isArray(flow.trigger_config.keywords)
+    const keywords = Array.isArray(flow.trigger_config?.keywords)
       ? (flow.trigger_config.keywords as string[])
       : [];
     if (keywords.length === 0) return t("triggerKeywordNone");

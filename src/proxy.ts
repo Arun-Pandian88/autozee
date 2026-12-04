@@ -6,16 +6,34 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
 
-  // We use completely separate cookies for the Admin and Customer portals.
-  // This guarantees physical isolation of the sessions.
-  const isAdminArea = pathname.startsWith('/admin') || pathname.startsWith('/api/admin')
-  const cookieName = isAdminArea ? 'sb-admin-auth-token' : undefined
+  // Skip Supabase Auth lookups for routes that do not use browser-cookie
+  // sessions (webhooks, public API v1, crons) or that already enforce auth +
+  // account context inside their own route handler.
+  const isApiRoute = pathname.startsWith('/api/')
+  const isGuardedWhatsappApi =
+    pathname.startsWith('/api/whatsapp/') && !pathname.includes('/webhook')
+
+  if (
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml' ||
+    (isApiRoute && !isGuardedWhatsappApi)
+  ) {
+    return supabaseResponse
+  }
+
+  if (process.env.DEV_BYPASS_AUTH === 'true') {
+    if (pathname === '/login') {
+      const url = request.nextUrl.clone()
+      url.pathname = '/dashboard'
+      return NextResponse.redirect(url)
+    }
+    return supabaseResponse
+  }
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      ...(cookieName ? { cookieOptions: { name: cookieName } } : {}),
       cookies: {
         getAll() {
           return request.cookies.getAll()
@@ -40,62 +58,6 @@ export async function proxy(request: NextRequest) {
     return response
   }
 
-  const isAdminLoginPage = pathname === '/admin/login'
-
-  // ----------------------------------------------------------------
-  // Admin Portal Routing
-  // ----------------------------------------------------------------
-  if (isAdminArea) {
-    if (!isAdminLoginPage) {
-      if (!user) {
-        // Unauthenticated visitor trying to access a protected admin page
-        const url = request.nextUrl.clone()
-        url.pathname = '/admin/login'
-        url.search = ''
-        return withRefreshedCookies(NextResponse.redirect(url))
-      }
-
-      // Defense in depth: Verify super admin status
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('is_super_admin')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (!profile?.is_super_admin) {
-        // Somehow got an admin token but lacks privilege
-        const url = request.nextUrl.clone()
-        url.pathname = '/admin/login'
-        url.search = ''
-        return withRefreshedCookies(NextResponse.redirect(url))
-      }
-    } else {
-      // /admin/login
-      if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('is_super_admin')
-          .eq('user_id', user.id)
-          .maybeSingle()
-
-        if (profile?.is_super_admin) {
-          const url = request.nextUrl.clone()
-          url.pathname = '/admin'
-          url.search = ''
-          return withRefreshedCookies(NextResponse.redirect(url))
-        }
-        // If not super admin, we let them render the login page,
-        // which will sign them out automatically.
-      }
-    }
-    
-    return supabaseResponse
-  }
-
-  // ----------------------------------------------------------------
-  // Customer Portal Routing
-  // ----------------------------------------------------------------
-
   if (user && (
     pathname === '/login' ||
     pathname === '/signup' ||
@@ -103,19 +65,6 @@ export async function proxy(request: NextRequest) {
   )) {
     const url = request.nextUrl.clone()
     const inviteToken = request.nextUrl.searchParams.get('invite')
-
-    // If a super admin somehow has a customer token, kick them to admin portal
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('is_super_admin')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (profile?.is_super_admin) {
-      url.pathname = '/admin'
-      url.search = ''
-      return withRefreshedCookies(NextResponse.redirect(url))
-    }
 
     if (
       inviteToken &&
@@ -133,25 +82,10 @@ export async function proxy(request: NextRequest) {
   const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/settings']
   const isProtectedPath = protectedPaths.some(path => pathname.startsWith(path))
 
-  if (isProtectedPath) {
-    if (!user) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/login'
-      return withRefreshedCookies(NextResponse.redirect(url))
-    }
-
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('is_super_admin')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (profile?.is_super_admin) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/admin'
-      url.search = ''
-      return withRefreshedCookies(NextResponse.redirect(url))
-    }
+  if (isProtectedPath && !user) {
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    return withRefreshedCookies(NextResponse.redirect(url))
   }
 
   if (!user && pathname.startsWith('/api/whatsapp/') &&

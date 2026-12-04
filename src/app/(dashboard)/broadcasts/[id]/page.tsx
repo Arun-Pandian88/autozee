@@ -158,29 +158,37 @@ export default function BroadcastDetailPage() {
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [hasMoreRecipients, setHasMoreRecipients] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const RECIPIENT_PAGE_SIZE = 200;
 
   useEffect(() => {
     async function fetchData() {
       try {
         const supabase = createClient();
 
-        const { data: bc, error: bcError } = await supabase
-          .from('broadcasts')
-          .select('*')
-          .eq('id', broadcastId)
-          .single();
+        const [bcRes, recsRes] = await Promise.all([
+          supabase
+            .from('broadcasts')
+            .select('*')
+            .eq('id', broadcastId)
+            .single(),
+          supabase
+            .from('broadcast_recipients')
+            .select('id, broadcast_id, contact_id, status, sent_at, delivered_at, read_at, error_message, created_at, contact:contacts(id, name, phone)')
+            .eq('broadcast_id', broadcastId)
+            .order('created_at', { ascending: false })
+            .range(0, RECIPIENT_PAGE_SIZE - 1),
+        ]);
 
-        if (bcError) throw bcError;
-        setBroadcast(bc);
+        if (bcRes.error) throw bcRes.error;
+        setBroadcast(bcRes.data);
 
-        const { data: recs, error: recsError } = await supabase
-          .from('broadcast_recipients')
-          .select('*, contact:contacts(*)')
-          .eq('broadcast_id', broadcastId)
-          .order('created_at', { ascending: false });
-
-        if (recsError) throw recsError;
-        setRecipients(recs ?? []);
+        if (recsRes.error) throw recsRes.error;
+        const recs = (recsRes.data ?? []) as unknown as BroadcastRecipient[];
+        setHasMoreRecipients(recs.length === RECIPIENT_PAGE_SIZE);
+        setRecipients(recs);
       } catch (err) {
         setError(err instanceof Error ? err.message : t('notFound'));
       } finally {
@@ -190,6 +198,34 @@ export default function BroadcastDetailPage() {
 
     fetchData();
   }, [broadcastId, t]);
+
+  async function handleLoadMoreRecipients() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const supabase = createClient();
+      const from = recipients.length;
+      const to = from + RECIPIENT_PAGE_SIZE - 1;
+      const { data, error: recsError } = await supabase
+        .from('broadcast_recipients')
+        .select('id, broadcast_id, contact_id, status, sent_at, delivered_at, read_at, error_message, created_at, contact:contacts(id, name, phone)')
+        .eq('broadcast_id', broadcastId)
+        .order('created_at', { ascending: false })
+        .range(from, to);
+
+      if (recsError) throw recsError;
+      const more = (data ?? []) as unknown as BroadcastRecipient[];
+      setHasMoreRecipients(more.length === RECIPIENT_PAGE_SIZE);
+      setRecipients((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        return [...prev, ...more.filter((r) => !seen.has(r.id))];
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('notFound'));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const filteredRecipients = useMemo(
     () =>
@@ -522,6 +558,18 @@ export default function BroadcastDetailPage() {
                 })}
               </TableBody>
             </Table>
+            {hasMoreRecipients && (
+              <div className="flex justify-center border-t border-border py-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingMore}
+                  onClick={handleLoadMoreRecipients}
+                >
+                  {loadingMore ? 'Loading...' : 'Load more recipients'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>

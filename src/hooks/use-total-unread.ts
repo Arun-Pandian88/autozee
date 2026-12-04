@@ -2,64 +2,66 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
 import type { Conversation } from "@/types";
 
 /**
  * Count of conversations with at least one unread inbound message for
- * the current user. Used by the sidebar to surface a green dot on the
+ * the current account. Used by the sidebar to surface a green dot on the
  * Inbox nav entry when the user is elsewhere in the app.
- *
- * Lives on its own realtime channel (distinct from the inbox page's
- * "inbox-realtime") so both can coexist without sharing state.
  */
 export function useTotalUnread(): number {
+  const { accountId } = useAuth();
   const [total, setTotal] = useState(0);
 
-  // Keep a live local mirror of {id: unread_count} so INSERT/UPDATE/DELETE
-  // events can adjust the total in O(1) without refetching.
-  const countsRef = useRef<Map<string, number>>(new Map());
+  // Track only conversation IDs that currently have unread_count > 0 so
+  // we never fetch thousands of read conversations on mount.
+  const unreadIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
+    if (!accountId) return;
+
     const supabase = createClient();
     let cancelled = false;
 
-    // Initial load. RLS scopes this to the signed-in user automatically —
-    // no explicit user_id filter needed here.
     (async () => {
       const { data, error } = await supabase
         .from("conversations")
-        .select("id, unread_count");
+        .select("id")
+        .eq("account_id", accountId)
+        .gt("unread_count", 0)
+        .limit(500);
       if (cancelled || error || !data) return;
 
-      const map = new Map<string, number>();
-      let sum = 0;
-      for (const row of data as { id: string; unread_count: number }[]) {
-        const n = row.unread_count ?? 0;
-        map.set(row.id, n);
-        if (n > 0) sum += 1;
+      const set = new Set<string>();
+      for (const row of data as { id: string }[]) {
+        set.add(row.id);
       }
-      countsRef.current = map;
-      setTotal(sum);
+      unreadIdsRef.current = set;
+      setTotal(set.size);
     })();
 
     const channel = supabase
-      .channel("total-unread-realtime")
+      .channel(`total-unread-realtime:${accountId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
-          const map = countsRef.current;
+        {
+          event: "*",
+          schema: "public",
+          table: "conversations",
+          filter: `account_id=eq.${accountId}`,
+        },
+        (payload: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> }) => {
+          const set = unreadIdsRef.current;
           if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as Partial<Conversation>;
-            if (oldRow.id) map.delete(oldRow.id);
+            const oldRow = payload.old as unknown as Partial<Conversation>;
+            if (oldRow.id) set.delete(oldRow.id);
           } else {
-            const row = payload.new as Conversation;
-            map.set(row.id, row.unread_count ?? 0);
+            const row = payload.new as unknown as Conversation;
+            if ((row.unread_count ?? 0) > 0) set.add(row.id);
+            else set.delete(row.id);
           }
-          // Recompute — cheap, conversations per user stay small.
-          let sum = 0;
-          for (const n of map.values()) if (n > 0) sum += 1;
-          setTotal(sum);
+          setTotal(set.size);
         },
       )
       .subscribe();
@@ -68,7 +70,7 @@ export function useTotalUnread(): number {
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [accountId]);
 
   return total;
 }

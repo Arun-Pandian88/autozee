@@ -14,6 +14,20 @@ import type { AutomationContext } from '@/lib/automations/engine'
  * only; expensive SELECT ... FOR UPDATE is avoided in favor of a
  * two-step UPDATE-by-id.
  */
+const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000
+let lastCleanupAt = 0
+
+async function maybeCleanupOldLogs(admin: ReturnType<typeof supabaseAdmin>) {
+  const now = Date.now()
+  if (now - lastCleanupAt < CLEANUP_INTERVAL_MS) return
+  lastCleanupAt = now
+  try {
+    await admin.rpc('cleanup_old_logs', { p_retention_days: 30 })
+  } catch {
+    // Non-fatal: migration 042 may not be applied yet.
+  }
+}
+
 export async function GET(request: Request) {
   const expected = process.env.AUTOMATION_CRON_SECRET
   if (!expected) {
@@ -25,6 +39,7 @@ export async function GET(request: Request) {
   }
 
   const admin = supabaseAdmin()
+  void maybeCleanupOldLogs(admin)
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')

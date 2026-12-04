@@ -43,8 +43,6 @@ interface AccountSummary {
   /** Default deal currency (ISO-4217). NOT NULL DEFAULT 'USD' in the
    *  DB (migration 021); narrowed to DEFAULT_CURRENCY when absent. */
   default_currency: string;
-  subscription_plan: string | null;
-  subscription_status: string | null;
 }
 
 interface AuthContextValue {
@@ -90,10 +88,6 @@ interface AuthContextValue {
    *  while loading or when no account is resolved, so callers can use
    *  it unconditionally. */
   defaultCurrency: string;
-  /** Current subscription plan name (e.g. 'starter', 'growth', 'professional', 'trial'). */
-  subscriptionPlan: string | null;
-  /** Current subscription status (e.g. 'trial', 'active', 'inactive', 'expired'). */
-  subscriptionStatus: string | null;
   /** True if `accountRole === 'owner'`. */
   isOwner: boolean;
   /** True if `accountRole === 'admin'` (does NOT include owner — use canManageMembers for "admin or above"). */
@@ -177,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .from("accounts")
             // default_currency added in migration 021; narrowed to the
             // USD fallback below for older schemas where it reads null.
-            .select("id, name, default_currency, subscription_plan, subscription_status")
+            .select("id, name, default_currency")
             .eq("id", data.account_id)
             .maybeSingle();
           if (accountErr) {
@@ -192,8 +186,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               id: account.id,
               name: account.name,
               default_currency: account.default_currency ?? DEFAULT_CURRENCY,
-              subscription_plan: account.subscription_plan,
-              subscription_status: account.subscription_status,
             };
           }
         }
@@ -234,6 +226,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (process.env.NEXT_PUBLIC_DEV_BYPASS_AUTH === "true") {
+      setUser({
+        id: "dev-user-id",
+        email: "dev@example.com",
+        app_metadata: {},
+        user_metadata: { full_name: "Demo Admin" },
+        aud: "authenticated",
+        created_at: new Date().toISOString(),
+      } as User);
+      setProfile({
+        id: "dev-user-id",
+        full_name: "Demo Admin",
+        email: "dev@example.com",
+        avatar_url: null,
+        role: "admin",
+        beta_features: [],
+        account_id: "dev-account-id",
+        account_role: "owner",
+      });
+      setAccount({
+        id: "dev-account-id",
+        name: "Demo Workspace",
+        default_currency: "USD",
+      });
+      setLoading(false);
+      setProfileLoading(false);
+      return;
+    }
+
     const supabase = createClient();
     let mounted = true;
 
@@ -352,8 +373,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshProfile,
         account,
         defaultCurrency: account?.default_currency ?? DEFAULT_CURRENCY,
-        subscriptionPlan: account?.subscription_plan ?? null,
-        subscriptionStatus: account?.subscription_status ?? null,
         ...derived,
       }}
     >
@@ -386,8 +405,6 @@ export function useAuth(): AuthContextValue {
       defaultCurrency: DEFAULT_CURRENCY,
       accountId: null,
       accountRole: null,
-      subscriptionPlan: null,
-      subscriptionStatus: null,
       isOwner: false,
       isAdmin: false,
       isAgent: false,

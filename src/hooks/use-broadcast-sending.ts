@@ -158,9 +158,22 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     let contacts: Contact[] = [];
 
     if (audience.type === 'all') {
-      const { data, error } = await supabase.from('contacts').select('*');
-      if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
-      contacts = data ?? [];
+      // Paginate in batches of 1000 so large contact lists don't hit
+      // PostgREST's default 1000-row cap silently or time out.
+      const PAGE = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from('contacts')
+          .select('id, phone, name, email, company')
+          .order('id', { ascending: true })
+          .range(from, from + PAGE - 1);
+        if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
+        const batch = (data ?? []) as Contact[];
+        contacts.push(...batch);
+        if (batch.length < PAGE) break;
+        from += PAGE;
+      }
     } else if (
       audience.type === 'tags' &&
       audience.tagIds &&
@@ -178,12 +191,16 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
         const uniqueContactIds = [
           ...new Set(contactTags.map((ct) => ct.contact_id)),
         ];
-        const { data, error } = await supabase
-          .from('contacts')
-          .select('*')
-          .in('id', uniqueContactIds);
-        if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
-        contacts = data ?? [];
+        // Chunk IN() clauses to avoid PostgREST URL length limits on large tags.
+        const CHUNK = 200;
+        for (let i = 0; i < uniqueContactIds.length; i += CHUNK) {
+          const { data, error } = await supabase
+            .from('contacts')
+            .select('id, phone, name, email, company')
+            .in('id', uniqueContactIds.slice(i, i + CHUNK));
+          if (error) throw new Error(`Failed to fetch contacts: ${error.message}`);
+          contacts.push(...((data ?? []) as Contact[]));
+        }
       }
     } else if (audience.type === 'custom_field' && audience.customField) {
       contacts = await resolveCustomFieldAudience(supabase, audience.customField);

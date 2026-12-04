@@ -46,31 +46,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  // Creating a flow requires agent+ role AND an active subscription AND
-  // the chatbot_flows plan limit must not be exceeded.
+  // Creating a flow requires agent+ role.
   try {
-    const ctx = await requireRole('agent');
-
-    // Block writes for expired / cancelled accounts
-    const { requireWriteAccess } = await import('@/lib/auth/permissions');
-    requireWriteAccess(ctx);
+    await requireRole('agent');
   } catch (err) {
-    return toErrorResponse(err);
-  }
-
-  // Enforce the chatbot_flows plan limit (Basic = 1 flow max).
-  // Returns a 403 with upgrade: true so the UI can show the upsell prompt.
-  try {
-    const { requireLimit } = await import('@/lib/auth/limits');
-    await requireLimit('chatbot_flows');
-  } catch (err) {
-    if (err && typeof err === 'object' && 'upgrade' in err) {
-      const limitErr = err as { message: string; upgrade: boolean };
-      return NextResponse.json(
-        { error: limitErr.message, upgrade: true },
-        { status: 403 },
-      );
-    }
     return toErrorResponse(err);
   }
 

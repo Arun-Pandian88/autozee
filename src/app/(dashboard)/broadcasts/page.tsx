@@ -74,8 +74,9 @@ export default function BroadcastsPage() {
       const supabase = createClient();
       const { data, error: fetchError } = await supabase
         .from('broadcasts')
-        .select('*')
-        .order('created_at', { ascending: false });
+        .select('id, name, template_name, total_recipients, sent_count, delivered_count, read_count, failed_count, replied_count, status, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
 
       if (fetchError) throw fetchError;
       setBroadcasts(data ?? []);

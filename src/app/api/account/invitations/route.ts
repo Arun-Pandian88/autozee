@@ -178,10 +178,6 @@ export async function POST(request: Request) {
     );
     if (!limit.success) return rateLimitResponse(limit);
 
-    // Plan limits check
-    const { requireLimit } = await import("@/lib/auth/limits");
-    await requireLimit("users");
-
     const body = (await request.json().catch(() => null)) as
       | { role?: unknown; expiresInDays?: unknown; label?: unknown }
       | null;

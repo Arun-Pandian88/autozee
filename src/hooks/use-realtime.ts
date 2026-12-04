@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
 import type { Message, Conversation } from "@/types";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
@@ -13,17 +14,26 @@ interface RealtimeEvent<T> {
 
 interface UseRealtimeOptions {
   channelName: string;
+  conversationId?: string | null;
   onMessageEvent?: (event: RealtimeEvent<Message>) => void;
   onConversationEvent?: (event: RealtimeEvent<Conversation>) => void;
   enabled?: boolean;
 }
 
+interface PgPayload {
+  eventType: string;
+  new: Record<string, unknown>;
+  old: Record<string, unknown>;
+}
+
 export function useRealtime({
   channelName,
+  conversationId,
   onMessageEvent,
   onConversationEvent,
   enabled = true,
 }: UseRealtimeOptions) {
+  const { accountId } = useAuth();
   const channelRef = useRef<RealtimeChannel | null>(null);
   const [isConnected, setIsConnected] = useState(false);
 
@@ -40,37 +50,55 @@ export function useRealtime({
   });
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !accountId) return;
 
     const supabase = createClient();
 
-    const channel = supabase
+    // Filter conversations strictly to this account so Supabase Realtime
+    // doesn't evaluate RLS across all tenants on every DB write.
+    let channel = supabase
       .channel(channelName)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
-        (payload) => {
-          onMessageRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Message>["eventType"],
-            new: payload.new as Message,
-            old: payload.old as Partial<Message>,
-          });
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
+        {
+          event: "*",
+          schema: "public",
+          table: "conversations",
+          filter: `account_id=eq.${accountId}`,
+        },
+        (payload: PgPayload) => {
           onConversationRef.current?.({
             eventType: payload.eventType as RealtimeEvent<Conversation>["eventType"],
-            new: payload.new as Conversation,
-            old: payload.old as Partial<Conversation>,
+            new: payload.new as unknown as Conversation,
+            old: payload.old as unknown as Partial<Conversation>,
           });
         }
-      )
-      .subscribe((status) => {
-        setIsConnected(status === "SUBSCRIBED");
-      });
+      );
+
+    // Only subscribe to `messages` for the currently open conversation —
+    // conversation-list previews update via the `conversations` channel above.
+    if (conversationId) {
+      channel = channel.on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "messages",
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload: PgPayload) => {
+          onMessageRef.current?.({
+            eventType: payload.eventType as RealtimeEvent<Message>["eventType"],
+            new: payload.new as unknown as Message,
+            old: payload.old as unknown as Partial<Message>,
+          });
+        }
+      );
+    }
+
+    channel.subscribe((status: string) => {
+      setIsConnected(status === "SUBSCRIBED");
+    });
 
     channelRef.current = channel;
 
@@ -79,7 +107,7 @@ export function useRealtime({
       channelRef.current = null;
       setIsConnected(false);
     };
-  }, [channelName, enabled]);
+  }, [channelName, enabled, accountId, conversationId]);
 
   const unsubscribe = useCallback(() => {
     if (channelRef.current) {

@@ -7,7 +7,6 @@ let refreshedCookies: Array<{
   value: string;
   options: Record<string, unknown>;
 }> = [];
-let mockIsSuperAdmin = false;
 let passedCookieName: string | undefined = undefined;
 
 vi.mock("@supabase/ssr", () => ({
@@ -27,16 +26,6 @@ vi.mock("@supabase/ssr", () => ({
           return { data: { user: mockUser } };
         },
       },
-      from: (_table: string) => ({
-        select: (_cols: string) => ({
-          eq: (_col: string, _val: string) => ({
-            maybeSingle: async () => ({
-              data: mockUser ? { is_super_admin: mockIsSuperAdmin } : null,
-              error: null,
-            }),
-          }),
-        }),
-      }),
     };
   },
 }));
@@ -48,7 +37,6 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
   mockUser = null;
   refreshedCookies = [];
-  mockIsSuperAdmin = false;
   passedCookieName = undefined;
 });
 
@@ -60,22 +48,23 @@ const ROTATED = {
   options: { path: "/", httpOnly: true },
 };
 
-describe("proxy — cookie separation", () => {
-  it("uses sb-admin-auth-token for /admin routes", async () => {
-    mockUser = null;
-    await proxy(new NextRequest("https://app.test/admin/dashboard"));
-    expect(passedCookieName).toBe("sb-admin-auth-token");
-  });
-
-  it("uses sb-admin-auth-token for /api/admin routes", async () => {
-    mockUser = null;
-    await proxy(new NextRequest("https://app.test/api/admin/super-admin"));
-    expect(passedCookieName).toBe("sb-admin-auth-token");
-  });
-
+describe("proxy — auth routing", () => {
   it("uses default cookie for customer routes", async () => {
     mockUser = null;
     await proxy(new NextRequest("https://app.test/dashboard"));
+    expect(passedCookieName).toBeUndefined();
+  });
+
+  it("redirects unauthenticated visitor on protected route to /login", async () => {
+    mockUser = null;
+    const res = await proxy(new NextRequest("https://app.test/dashboard"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/login");
+  });
+
+  it("skips auth check for webhook and public API routes", async () => {
+    const res = await proxy(new NextRequest("https://app.test/api/whatsapp/webhook"));
+    expect(res.status).toBe(200);
     expect(passedCookieName).toBeUndefined();
   });
 });
@@ -89,35 +78,11 @@ describe("proxy — refreshed auth cookies survive redirects", () => {
     expect(res.headers.get("location")).toContain("/dashboard");
     expect(res.cookies.get(ROTATED.name)?.value).toBe(ROTATED.value);
   });
-});
 
-describe("proxy — super admin isolation", () => {
-  it("redirects super admin from /login to /admin", async () => {
-    mockUser = { id: "admin-1" };
-    mockIsSuperAdmin = true;
-    const res = await proxy(new NextRequest("https://app.test/login"));
+  it("carries invite token when signed-in user visits /login?invite=...", async () => {
+    mockUser = { id: "user-1" };
+    const res = await proxy(new NextRequest("https://app.test/login?invite=abc123"));
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/admin");
-  });
-
-  it("blocks non-super-admin from accessing /admin routes -> /admin/login", async () => {
-    mockUser = { id: "customer-1" };
-    mockIsSuperAdmin = false;
-    const res = await proxy(new NextRequest("https://app.test/admin/workspaces"));
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/admin/login");
-  });
-
-  it("redirects unauthenticated visitor from /admin/* to /admin/login", async () => {
-    mockUser = null;
-    const res = await proxy(new NextRequest("https://app.test/admin/users"));
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/admin/login");
-  });
-
-  it("skips /admin/login redirect for unauthenticated", async () => {
-    mockUser = null;
-    const res = await proxy(new NextRequest("https://app.test/admin/login"));
-    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("location")).toContain("/join/abc123");
   });
 });

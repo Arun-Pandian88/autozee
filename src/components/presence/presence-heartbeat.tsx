@@ -36,6 +36,8 @@ export function PresenceHeartbeat() {
     const supabase = createClient();
     let cancelled = false;
     let lastBeatAt = 0;
+    let lastStatus: StoredPresence | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
     lastActivityRef.current = Date.now();
 
     const markActive = () => {
@@ -48,16 +50,18 @@ export function PresenceHeartbeat() {
       return "online";
     };
 
-    const beat = async () => {
+    const beat = async (force = false) => {
       if (cancelled) return;
-      // Coalesce bursts: a tab refocus fires visibilitychange AND focus
-      // together, so skip a beat within 1s of the last to avoid two RPCs
-      // in the same frame. The 30s interval is never affected.
+      const status = currentStatus();
       const t = Date.now();
-      if (t - lastBeatAt < 1_000) return;
+      // Coalesce bursts (visibilitychange + focus) unless status changed,
+      // and avoid repeating identical RPCs faster than 10s.
+      if (!force && lastStatus === status && t - lastBeatAt < 10_000) return;
+      if (t - lastBeatAt < 1_000 && lastStatus === status) return;
       lastBeatAt = t;
+      lastStatus = status;
       const { error } = await supabase.rpc("touch_presence", {
-        p_status: currentStatus(),
+        p_status: status,
       });
       if (error && !cancelled) {
         // Non-fatal: presence is best-effort. Ignore standard network disconnects
@@ -66,6 +70,20 @@ export function PresenceHeartbeat() {
           console.error("[PresenceHeartbeat] touch_presence failed:", error.message);
         }
       }
+    };
+
+    const startInterval = () => {
+      if (interval) return;
+      interval = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        void beat();
+      }, HEARTBEAT_MS);
+    };
+
+    const stopInterval = () => {
+      if (!interval) return;
+      clearInterval(interval);
+      interval = null;
     };
 
     // Activity listeners. `passive` so we never block scroll/input.
@@ -79,27 +97,35 @@ export function PresenceHeartbeat() {
       document.addEventListener(e, markActive, { passive: true }),
     );
 
-    // Returning to the tab should beat immediately so a member flips
-    // back to online without a 30s wait. The debounce in beat() absorbs
-    // the visibilitychange + focus double-fire.
-    const onReturn = () => {
-      if (!document.hidden) markActive();
-      void beat();
+    // Pause periodic heartbeats while the tab is hidden to save Supabase
+    // RPC + Realtime quota; send one 'away' beat when hiding and resume
+    // immediately on return.
+    const onVisibilityOrFocus = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        stopInterval();
+        void beat(true);
+      } else {
+        markActive();
+        void beat();
+        startInterval();
+      }
     };
-    document.addEventListener("visibilitychange", onReturn);
-    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    window.addEventListener("focus", onVisibilityOrFocus);
 
-    void beat();
-    const interval = setInterval(() => void beat(), HEARTBEAT_MS);
+    if (typeof document === "undefined" || !document.hidden) {
+      void beat(true);
+      startInterval();
+    }
 
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      stopInterval();
       activityEvents.forEach((e) =>
         document.removeEventListener(e, markActive),
       );
-      document.removeEventListener("visibilitychange", onReturn);
-      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      window.removeEventListener("focus", onVisibilityOrFocus);
     };
   }, [accountId]);
 

@@ -254,7 +254,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       // before the constraint, or a race, would still surface here.
       const { data: configRows, error: configError } = await supabaseAdmin()
         .from('whatsapp_config')
-        .select('*')
+        .select('id, account_id, user_id, access_token')
         .eq('phone_number_id', phoneNumberId)
 
       if (configError) {

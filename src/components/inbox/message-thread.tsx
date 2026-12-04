@@ -173,8 +173,10 @@ export function MessageThread({
   const tQuote = useTranslations("Inbox.replyQuote");
 
   const { user } = useAuth();
-  const { getPresence, getRow, now } = usePresence();
+  const { getPresence, getRow, now } = usePresence(!!conversation);
   const [loading, setLoading] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -211,7 +213,7 @@ export function MessageThread({
     const supabase = createClient();
     supabase
       .from("profiles")
-      .select("*")
+      .select("id, user_id, full_name, avatar_url, account_role")
       .order("full_name")
       .then(({ data, error }) => {
         if (cancelled) return;
@@ -268,12 +270,21 @@ export function MessageThread({
   const conversationId = conversation?.id;
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
-  // Fetch messages whenever the selected conversation changes. Kept
-  // separate from the unread-reset effect so that incoming messages
-  // arriving while the thread is open don't trigger a full refetch —
-  // they only flip hasUnread, which only the reset effect listens to.
+  const MESSAGES_PAGE_SIZE = 150;
+  const messagesRef = useRef(messages);
   useEffect(() => {
-    if (!conversationId) return;
+    messagesRef.current = messages;
+  });
+
+  // Fetch the most recent MESSAGES_PAGE_SIZE messages whenever the
+  // selected conversation changes (or resyncToken bumps). Older
+  // messages can be paged in on demand without downloading entire
+  // multi-thousand-message histories on every click or tab switch.
+  useEffect(() => {
+    if (!conversationId) {
+      setHasOlderMessages(false);
+      return;
+    }
 
     const supabase = createClient();
     let cancelled = false;
@@ -285,14 +296,17 @@ export function MessageThread({
         .from("messages")
         .select("*")
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .limit(MESSAGES_PAGE_SIZE);
 
       if (cancelled) return;
 
       if (error) {
         console.error("Failed to fetch messages:", error);
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        const latest = ((data ?? []) as Message[]).slice().reverse();
+        setHasOlderMessages(latest.length === MESSAGES_PAGE_SIZE);
+        onMessagesLoadedRef.current(latest);
       }
 
       if (!cancelled) setLoading(false);
@@ -306,6 +320,40 @@ export function MessageThread({
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
   }, [conversationId, resyncToken]);
+
+  const handleLoadOlder = useCallback(async () => {
+    if (!conversationId || loadingOlder) return;
+    const current = messagesRef.current;
+    const oldest = current[0];
+    if (!oldest) return;
+
+    setLoadingOlder(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("messages")
+        .select("*")
+        .eq("conversation_id", conversationId)
+        .lt("created_at", oldest.created_at)
+        .order("created_at", { ascending: false })
+        .limit(MESSAGES_PAGE_SIZE);
+
+      if (error) {
+        console.error("Failed to load older messages:", error);
+        return;
+      }
+
+      const older = ((data ?? []) as Message[]).slice().reverse();
+      setHasOlderMessages(older.length === MESSAGES_PAGE_SIZE);
+      if (older.length > 0) {
+        const existingIds = new Set(current.map((m) => m.id));
+        const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+        onMessagesLoadedRef.current([...uniqueOlder, ...current]);
+      }
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [conversationId, loadingOlder]);
 
   // Reactions fetch — pulls the current state from the DB. Kept separate
   // from the channel subscription below so a `resyncToken` bump just
@@ -1072,6 +1120,18 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasOlderMessages && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingOlder}
+                  onClick={handleLoadOlder}
+                  className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  {loadingOlder ? "Loading..." : "Load older messages"}
+                </button>
+              </div>
+            )}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}

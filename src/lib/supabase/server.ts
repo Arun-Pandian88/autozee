@@ -1,8 +1,13 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import { createMockSupabaseClient } from './mock-client'
 
 function createServerClientWithCookie(cookieName?: string) {
   return async () => {
+    if (process.env.DEV_BYPASS_AUTH === 'true' || process.env.NEXT_PUBLIC_DEV_BYPASS_AUTH === 'true') {
+      return createMockSupabaseClient()
+    }
+
     const cookieStore = await cookies()
 
     return createServerClient(
@@ -31,4 +36,3 @@ function createServerClientWithCookie(cookieName?: string) {
 }
 
 export const createClient = createServerClientWithCookie()
-export const createAdminClient = createServerClientWithCookie('sb-admin-auth-token')

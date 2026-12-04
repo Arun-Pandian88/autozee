@@ -19,7 +19,8 @@ const TYPE_ICON: Record<Notification["type"], typeof Bell> = {
 
 export default function NotificationsPage() {
   const router = useRouter();
-  const { accountId } = useAuth();
+  const { accountId, user } = useAuth();
+  const userId = user?.id;
   const [notifications, setNotifications] = useState<Notification[] | null>(
     null,
   );
@@ -31,7 +32,7 @@ export default function NotificationsPage() {
     const supabase = createClient();
     const { data, error: fetchErr } = await supabase
       .from("notifications")
-      .select("*")
+      .select("id, account_id, user_id, type, conversation_id, contact_id, actor_user_id, title, body, read_at, created_at")
       .eq("account_id", accountId)
       .order("created_at", { ascending: false })
       .limit(100);
@@ -50,28 +51,34 @@ export default function NotificationsPage() {
   // Realtime — new assignments appear without a refresh, and a
   // "mark all read" fired from another tab/device stays in sync here.
   useEffect(() => {
+    if (!userId) return;
     const supabase = createClient();
     const channel = supabase
-      .channel("notifications-page")
+      .channel(`notifications-page:${userId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "notifications" },
-        (payload) => {
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${userId}`,
+        },
+        (payload: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> }) => {
           if (payload.eventType === "INSERT") {
-            const row = payload.new as Notification;
+            const row = payload.new as unknown as Notification;
             setNotifications((prev) => {
               if (!prev) return [row];
               if (prev.some((n) => n.id === row.id)) return prev;
               return [row, ...prev];
             });
           } else if (payload.eventType === "UPDATE") {
-            const row = payload.new as Notification;
+            const row = payload.new as unknown as Notification;
             setNotifications((prev) =>
               prev?.map((n) => (n.id === row.id ? { ...n, ...row } : n)) ??
               prev,
             );
           } else if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as Partial<Notification>;
+            const oldRow = payload.old as unknown as Partial<Notification>;
             setNotifications(
               (prev) => prev?.filter((n) => n.id !== oldRow.id) ?? prev,
             );
@@ -83,7 +90,7 @@ export default function NotificationsPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [userId]);
 
   const markRead = useCallback(
     async (id: string) => {
